@@ -125,8 +125,10 @@ def generate_table_with_configs(table, params):
                    "\\midrule\n")
         # Body - classifier settings
         body_classifier = ""
-        for col in table[sex].columns:
-            cell = params[sex][col].replace("{", "").replace("}", "").replace("'", "")
+        # Keep configurations for every tuned classifier, including classifiers
+        # omitted from the performance table (for example, SVM RBF).
+        for col, configuration in params[sex].items():
+            cell = configuration.replace("{", "").replace("}", "").replace("'", "")
             cell = cell.replace("classifier__", "").replace(", ", " \\\\ ").replace("_", "\\_")
             body_classifier += (f"{col} & \\shortstack[l]{{{cell}}} \\\\\n"
                                 "\\midrule\n")
