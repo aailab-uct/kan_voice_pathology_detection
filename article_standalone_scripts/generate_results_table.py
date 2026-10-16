@@ -26,7 +26,7 @@ def best_dataset_for_each_clf():
                "women": {}}
 
     for sex in SEXES:
-        classifiers = [item.name for item in results_path.joinpath(sex).iterdir()]
+        classifiers = [item.name for item in sorted(results_path.joinpath(sex).iterdir())]
         for classifier in classifiers:
             to_process = pd.read_csv(results_path.joinpath(sex, classifier, "results.csv"))
 
@@ -50,7 +50,6 @@ def best_dataset_for_each_clf():
         print(results_tables[sex])
         results_tables[sex].set_index("classifier", inplace=True)
         if sex == "men":
-            # Delete SVM RBF as it is worse than SVM POLY
             results_tables[sex] = results_tables[sex].transpose().drop("SVM POLY", axis=1)
         else:
             results_tables[sex] = results_tables[sex].transpose().drop("SVM RBF", axis=1)
