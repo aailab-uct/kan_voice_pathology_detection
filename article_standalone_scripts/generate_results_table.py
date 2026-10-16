@@ -49,9 +49,11 @@ def best_dataset_for_each_clf():
                                                    "mean_test_gm", "std_test_gm", "classifier"]]
         print(results_tables[sex])
         results_tables[sex].set_index("classifier", inplace=True)
-
-        # Delete SVM RBF as it is worse than SVM POLY
-        results_tables[sex] = results_tables[sex].transpose().drop("SVM RBF", axis=1)
+        if sex == "men":
+            # Delete SVM RBF as it is worse than SVM POLY
+            results_tables[sex] = results_tables[sex].transpose().drop("SVM POLY", axis=1)
+        else:
+            results_tables[sex] = results_tables[sex].transpose().drop("SVM RBF", axis=1)
     return results_tables, cls_params
 
 def generate_table_with_results(table):

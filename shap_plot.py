@@ -62,8 +62,8 @@ def merge_all_shap_folds_binary(exp_dir: str | Path):
 
 # Example usage
 if __name__ == "__main__":
-    exp_dir = Path("results_kan_adam_shap/g5_k3_entropy0.1_smoothing0.2_lr0.05_reg/men/20_16_2")
-    #exp_dir = Path("results_kan_adam_shap/g5_k5_entropy1.0_smoothing0.1_lr0.1_reg/women/20_36_20_2")
+    exp_dir = Path("results_kan_adam_shap/g5_k3_entropy0.1_smoothing0.2_lr0.5_reg/men/20_36_2")
+    exp_dir = Path("results_kan_adam_shap/g5_k5_entropy0.1_smoothing0.2_lr0.1_reg/women/20_12_2")
     # --- MERGE ALL FOLDS ---
     shap_class0, shap_class1, labels, indices = merge_all_shap_folds_binary(exp_dir)
 
@@ -87,5 +87,6 @@ if __name__ == "__main__":
     print(shap_class1[:, :, 0].shape)
     print(features.head(948).shape)
     print(features.columns)
-    shap.summary_plot(shap_class1[:, :, 0], features.head(948), plot_type="bar")
+    shap.summary_plot(shap_class1[:, :, 0], features.head(948), plot_type="bar", show=False)
+    plt.savefig("shap_women.png", dpi=700)
     print(np.mean(shap_class0[:, 0]))
