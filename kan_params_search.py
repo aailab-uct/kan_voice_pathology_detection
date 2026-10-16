@@ -163,8 +163,6 @@ settings_set = product(
 for regularization, entropy, smoothing, k, grid in settings_set:
     for datadir in datasets.iterdir():
         sex = datadir.stem
-        if sex == "women":
-            continue
         # load dataset
         data = np.load(datadir.joinpath("datasets.npz"))
         X=data['X']

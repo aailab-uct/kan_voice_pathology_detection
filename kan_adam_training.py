@@ -155,9 +155,9 @@ best_archs = {
     "women": {
         "k": 5,
         "grid": 5,
-        "entropy": 0.1,
+        "entropy": .1,
         "smoothing": 0.2,
-        "reg": "edge_forward_spline_u",
+        "reg": "edge_forward_spline_n",
         "arch": [20,12,2]
     }
 }
