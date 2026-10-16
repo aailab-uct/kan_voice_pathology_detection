@@ -143,22 +143,22 @@ datasets = Path("", "training_data")
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 torch.set_default_device(DEVICE)
 best_archs = {
-    # "men": {
-    #     "k": 3,
-    #     "grid": 5,
-    #     "entropy": 0.1,
-    #     "smoothing": 0.2,
-    #     "reg": "edge_forward_spline_n",
-    #     "arch": [20,16,2]
-    # },
+    "men": {
+        "k": 3,
+        "grid": 5,
+        "entropy": 0.1,
+        "smoothing": 0.2,
+        "reg": "edge_forward_spline_n",
+        "arch": [20,36,2]
+    },
     # BEST MEN DICT: {20_16_2 PosixPath('../results_kan_params_5epochs/g5_k3_entropy0.1_smoothing0.2_regedge_forward_spline_n')}
     "women": {
         "k": 5,
         "grid": 5,
-        "entropy": 1.0,
-        "smoothing": 0.1,
-        "reg": "edge_forward_sum",
-        "arch": [20,36,20,2]
+        "entropy": 0.1,
+        "smoothing": 0.2,
+        "reg": "edge_forward_spline_u",
+        "arch": [20,12,2]
     }
 }
 

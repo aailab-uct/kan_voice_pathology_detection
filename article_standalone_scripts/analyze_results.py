@@ -25,7 +25,7 @@ if __name__ == "__main__":
 
     historical_best_men = []
     historical_best_women = []
-    pickled_results_path = Path(".", "results_mlp", "training_data")
+    pickled_results_path = Path("..", "results_kan_params")
 
     for dataset in sorted(pickled_results_path.iterdir()):
         for arch_result in dataset.iterdir():

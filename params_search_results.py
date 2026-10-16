@@ -8,8 +8,8 @@ from matplotlib import pyplot as plt
 best_uar = 0
 actual_uar = 10 * [0]
 best_arch = ""
-sex = "women" # Change me
-for params_setting in tqdm.tqdm(list(Path("results_kan_params_5epochs").iterdir())):
+sex = "men" # Change me
+for params_setting in tqdm.tqdm(list(Path("results_kan_params").iterdir())):
     try:
         for arch in params_setting.joinpath(sex).iterdir():
             for idx, split_fold in enumerate(arch.iterdir()):
@@ -22,8 +22,8 @@ for params_setting in tqdm.tqdm(list(Path("results_kan_params_5epochs").iterdir(
     except FileNotFoundError:
         pass
 print(f"best settings {best_settings}:best arch {best_arch} - uar: {best_uar}")
-
-loss_path = Path("results_kan_params_5epochs", best_settings, sex, best_arch)
+exit(0)
+loss_path = Path("results_kan_params", best_settings, sex, best_arch)
 plt.figure(figsize=(10, 6))
 for idx, file_path in enumerate(list(loss_path.glob('*.pickle'))):
     with open(file_path, 'rb') as f:

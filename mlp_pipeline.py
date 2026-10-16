@@ -133,7 +133,7 @@ def main():
     for datadir in datasets.iterdir():
         sex = datadir.stem
         print(f"evaluating {sex}")
-        if "women" in sex:
+        if sex == "men":
             continue
         # load dataset
         data = np.load(datadir.joinpath("datasets.npz"))
