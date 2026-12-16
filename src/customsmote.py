@@ -19,6 +19,12 @@ class CustomSMOTE(BaseSampler):
     """
     _sampling_type = "over-sampling"
 
+    _parameter_constraints = {
+        "random_state": ["random_state"],
+        "kmeans_args": [dict, None],
+        "smote_args": [dict, None],
+    }
+
     def __init__(self, random_state=None, kmeans_args=None, smote_args=None):
         super().__init__()
         self.random_state = random_state

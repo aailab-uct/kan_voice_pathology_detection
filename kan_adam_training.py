@@ -1,5 +1,14 @@
 """
-KAN arch search script.
+Adam training of the best KAN configurations found by the nested cross-validation search
+(kan_params_search.py, results in results_kan_params_nested).
+
+Nested CV with the same 5 outer / 5 inner folds as the search: in each outer fold, the KAN
+configuration selected (with LBFGS) for that outer fold is trained with Adam. The learning rate
+and the number of steps are selected by the inner CV on the outer training part, then the model
+is retrained on the whole outer training part and evaluated on the held-out outer test part.
+
+The selected configurations are read from results_kan_params_nested/<sex>/nested_cv_summary_merged.pickle,
+created by article_standalone_scripts/generate_nested_results_table.py (merges the search parts).
 """
 import os
 import pickle
@@ -142,101 +151,155 @@ datasets = Path("", "training_data")
 # select computational device -> changed to CPU as it is faster for small datasets (as SVD)
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 torch.set_default_device(DEVICE)
-best_archs = {
-    "men": {
-        "k": 3,
-        "grid": 5,
-        "entropy": 0.1,
-        "smoothing": 0.2,
-        "reg": "edge_forward_spline_n",
-        "arch": [20,36,2]
-    },
-    # BEST MEN DICT: {20_16_2 PosixPath('../results_kan_params_5epochs/g5_k3_entropy0.1_smoothing0.2_regedge_forward_spline_n')}
-    "women": {
-        "k": 5,
-        "grid": 5,
-        "entropy": .1,
-        "smoothing": 0.2,
-        "reg": "edge_forward_spline_n",
-        "arch": [20,12,2]
+
+# only sexes with finished nested CV search, add "men" when it is done
+SEXES = ["women"]
+NESTED_SEARCH_RESULTS = Path(".", "results_kan_params_nested")
+RESULTS_PATH = Path(".", "results_kan_adam_nested")
+N_OUTER_SPLITS = 5
+N_INNER_SPLITS = 5
+N_STEPS = 500
+lr_list = [0.1, 0.5, 0.01, 0.05, 0.001, 0.005]
+
+
+def load_selected_configs(sex):
+    """
+    Load KAN configurations selected by the nested CV search, one per outer fold.
+    """
+    summary_file = NESTED_SEARCH_RESULTS.joinpath(sex, "nested_cv_summary_merged.pickle")
+    if not summary_file.exists():
+        raise FileNotFoundError(f"{summary_file} not found, run "
+                                "article_standalone_scripts/generate_nested_results_table.py first")
+    with open(summary_file, "rb") as input_file:
+        summary = pickle.load(input_file)
+    if len(summary) != N_OUTER_SPLITS:
+        raise RuntimeError(f"{summary_file}: expected {N_OUTER_SPLITS} outer folds, got {len(summary)}")
+    return summary
+
+
+def train_and_evaluate(X_train, y_train, X_test, y_test, config, lr, steps):
+    """
+    Scale the data (fit on train only), resample the training part with SMOTE,
+    train KAN with Adam and evaluate it on the test part.
+    :return: PyKAN fit results (dict of per-step metrics)
+    """
+    # the metric functions read the global model and dataset
+    global model, dataset  # pylint: disable=global-statement
+    set_seed(RANDOM_SEED)
+
+    # MinMaxScaling
+    scaler = MinMaxScaler(feature_range=(-1, 1))
+    X_train_scaled = scaler.fit_transform(X_train).astype(np.float32)
+    X_test_scaled = scaler.transform(X_test).astype(np.float32)
+
+    # KMeansSMOTE resampling. if 10x fails SMOTE resampling
+    X_resampled, y_resampled = CustomSMOTE(random_state=RANDOM_SEED).fit_resample(X_train_scaled, y_train)
+
+    # KAN dataset format, load it to device
+    dataset = {
+        "train_input": torch.from_numpy(X_resampled).type(torch_dtype).to(DEVICE),
+        "train_label": torch.from_numpy(y_resampled).to(DEVICE),
+        "test_input": torch.from_numpy(X_test_scaled).type(torch_dtype).to(DEVICE),
+        "test_label": torch.from_numpy(y_test).to(DEVICE)
     }
-}
 
-lr_list=[0.1, 0.5, 0.01, 0.05, 0.001, 0.005]
+    # create KAN model (copy of the width list, PyKAN modifies it in place)
+    model = KAN(width=list(config["arch"]), grid=config["grid"], k=config["k"], seed=RANDOM_SEED,
+                auto_save=False, save_act=True)
+    # load model to device
+    model.to(DEVICE)
+    # train model
+    return model.fit(dataset, opt="Adam", lr=lr, lamb=0.001, lamb_entropy=config["entropy"], steps=steps,
+                     batch=-1, update_grid=False,
+                     metrics=(
+                         train_acc, train_uar, test_acc, test_tn, test_tp, test_fn,
+                         test_fp, test_uar
+                     ), reg_metric=config["regularization"],
+                     loss_fn=torch.nn.CrossEntropyLoss(label_smoothing=config["smoothing"]))
 
-for sex, best_dict in best_archs.items():
-    datadir = Path("training_data", sex)
+
+def load_or_train(result_file, *args, **kwargs):
+    """
+    Load cached results if they exist, otherwise train and store them (allows resuming).
+    """
+    if result_file.exists():
+        with open(result_file, "rb") as input_file:
+            return pickle.load(input_file)
+    results = train_and_evaluate(*args, **kwargs)
+    result_file.parent.mkdir(parents=True, exist_ok=True)
+    with open(result_file, "wb") as output_file:
+        pickle.dump(results, output_file)
+    return results
+
+
+for sex in SEXES:
+    datadir = datasets.joinpath(sex)
     # load dataset
     data = np.load(datadir.joinpath("datasets.npz"))
-    X=data['X']
-    y=data['y']
+    X = data['X']
+    y = data['y']
 
-    # get the number of features
-    input_size = X.shape[1]
-    # define KAN architectures
-    curr_arch = best_dict["arch"]
-    grid = best_dict["grid"]
-    k = best_dict["k"]
-    entropy = best_dict["entropy"]
-    smoothing = best_dict["smoothing"]
-    reg = best_dict["reg"]
-    str_arch = str(curr_arch).replace(",", "_").replace(" ", "").replace("[", "").replace("]", "")
-    for lrs in lr_list:
-        # path where to store results
-        results_path = Path(".", "results_kan_adam",
-                            f"g{grid}_k{k}_entropy{entropy}_smoothing{smoothing}_lr{lrs}_reg{reg}", sex, str_arch)
+    selected_configs = load_selected_configs(sex)
+    results_path = RESULTS_PATH.joinpath(sex)
 
-        # create results directory for each dataset (done when defining results_path) and evaluated architecture
+    # the same outer and inner splits as in kan_params_search.py
+    outer_skf = StratifiedKFold(n_splits=N_OUTER_SPLITS, shuffle=True, random_state=RANDOM_SEED)
+    outer_summary = []
+    for outer_idx, (outer_train_index, outer_test_index) in enumerate(outer_skf.split(X, y)):
+        X_outer_train, X_outer_test = X[outer_train_index], X[outer_test_index]
+        y_outer_train, y_outer_test = y[outer_train_index], y[outer_test_index]
+        outer_dir = results_path.joinpath(f"outer_{outer_idx + 1}")
+        selected = selected_configs[outer_idx]
+        config = {key: selected[key] for key in
+                  ("settings", "arch", "grid", "k", "entropy", "smoothing", "regularization")}
+        print(f"{sex}, outer fold {outer_idx + 1}/{N_OUTER_SPLITS}: {config['settings']} {config['arch']}")
 
-        result_dir = results_path.joinpath()
-        if result_dir.exists() and len(list(result_dir.iterdir())) == 10:
-            continue
-        result_dir.mkdir(parents=True, exist_ok=True)
+        # inner CV - learning rate and steps selection on the outer training part only
+        inner_skf = StratifiedKFold(n_splits=N_INNER_SPLITS, shuffle=True, random_state=RANDOM_SEED)
+        inner_splits = list(inner_skf.split(X_outer_train, y_outer_train))
 
-        print(f"evaluating best {sex}")
+        best = {"inner_uar": -np.inf}
+        for lr in lr_list:
+            inner_uar_curves = []
+            for inner_idx, (train_index, val_index) in enumerate(inner_splits):
+                results = load_or_train(
+                    outer_dir.joinpath("inner", f"lr{lr}", f"kan_res_{inner_idx + 1}.pickle"),
+                    X_outer_train[train_index], y_outer_train[train_index],
+                    X_outer_train[val_index], y_outer_train[val_index],
+                    config, lr, N_STEPS)
+                inner_uar_curves.append(np.asarray(results["test_uar"], dtype=float))
 
-        skf = StratifiedKFold(n_splits=10, shuffle=True, random_state=RANDOM_SEED)
-        for idx, (train_index, test_index) in enumerate(skf.split(X, y)):
-            X_train, X_test = X[train_index], X[test_index]
-            y_train, y_test = y[train_index], y[test_index]
-            # MinMaxScaling
-            scaler = MinMaxScaler(feature_range=(-1, 1))
-            X_train_scaled = scaler.fit_transform(X_train).astype(np.float32)
-            X_test_scaled = scaler.transform(X_test).astype(np.float32)
+            # mean validation UAR per step; the number of steps is selected too
+            mean_uar_curve = np.nanmean(np.stack(inner_uar_curves), axis=0)
+            if np.all(np.isnan(mean_uar_curve)):
+                print(f"    lr {lr}: training diverged, skipped")
+                continue
+            best_step_idx = int(np.nanargmax(mean_uar_curve))
+            print(f"    lr {lr}: mean inner uar {mean_uar_curve[best_step_idx]:.4f} (step {best_step_idx + 1})")
+            if mean_uar_curve[best_step_idx] > best["inner_uar"]:
+                best = {"inner_uar": float(mean_uar_curve[best_step_idx]), "steps": best_step_idx + 1, "lr": lr}
 
-            # KMeansSMOTE resampling. if 10x fails SMOTE resampling
-            X_resampled, y_resampled = CustomSMOTE(random_state=RANDOM_SEED).fit_resample(X_train_scaled, y_train)
+        # retrain with the selected learning rate and steps on the whole outer training part
+        # and evaluate it on the held-out outer test part
+        outer_results = load_or_train(
+            outer_dir.joinpath(f"outer_res_lr{best['lr']}_steps{best['steps']}.pickle"),
+            X_outer_train, y_outer_train, X_outer_test, y_outer_test,
+            config, best["lr"], best["steps"])
+        best.update(config)
+        best["lbfgs"] = {key: selected[key] for key in ("inner_uar", "steps", "outer_uar")}
+        best["outer_uar"] = float(outer_results["test_uar"][-1])
+        best["outer_acc"] = float(outer_results["test_acc"][-1])
+        best["outer_results"] = outer_results
+        with open(outer_dir.joinpath("best.pickle"), "wb") as output_file:
+            pickle.dump(best, output_file)
+        print(f"{sex}, outer fold {outer_idx + 1}: best lr {best['lr']} steps {best['steps']} "
+              f"(inner uar {best['inner_uar']:.4f}) -> outer test uar {best['outer_uar']:.4f} "
+              f"(LBFGS {best['lbfgs']['outer_uar']:.4f})")
+        outer_summary.append(best)
 
-            # KAN dataset format, load it to device
-            dataset = {
-                "train_input": torch.from_numpy(X_resampled).type(torch_dtype).to(DEVICE),
-                "train_label": torch.from_numpy(y_resampled).to(DEVICE),
-                "test_input": torch.from_numpy(X_test_scaled).type(torch_dtype).to(DEVICE),
-                "test_label": torch.from_numpy(y_test).to(DEVICE)
-            }
-
-            # create KAN model
-            model = KAN(width=curr_arch, grid=grid, k=k, seed=RANDOM_SEED,
-                        auto_save=False, save_act=True)
-            # load model to device
-            model.to(DEVICE)
-            # train model
-            print(dataset["train_input"].shape, dataset["test_input"].shape)
-            results = model.fit(dataset, opt="Adam", lr=lrs, lamb=0.001, lamb_entropy=entropy, steps=500,
-                                batch=-1, update_grid=False,
-                                metrics=(
-                                    train_acc, train_uar, test_acc, test_tn, test_tp, test_fn,
-                                    test_fp, test_uar
-                                ), reg_metric=reg, loss_fn=torch.nn.CrossEntropyLoss(label_smoothing=smoothing))
-            print(f"final test acc: {results['test_acc'][-1]}",
-                    f"mean test acc: {np.mean(results['test_acc'])}",
-                    f"best test uar: {np.max(results["test_uar"])} ",
-                    f"best test epoch uar: {np.argmax(results['test_uar'])}",
-                    f"best train epoch uar: {np.argmax(results['train_uar'])}",
-                    f"best train loss epoch uar: {np.argmin(results['train_loss'])}",
-                    f"best test loss epoch: {np.argmax(results['test_loss'])}")
-            print(f"uar: {results['test_uar']}")
-
-            # dump results
-            with open(result_dir.joinpath(f'kan_res_{idx+1}.pickle'), "wb") as output_file:
-                pickle.dump(results, output_file)
+    outer_uars = [fold["outer_uar"] for fold in outer_summary]
+    outer_accs = [fold["outer_acc"] for fold in outer_summary]
+    with open(results_path.joinpath("nested_cv_summary.pickle"), "wb") as output_file:
+        pickle.dump(outer_summary, output_file)
+    print(f"{sex}: nested CV uar {np.mean(outer_uars):.4f} +- {np.std(outer_uars):.4f}, "
+          f"acc {np.mean(outer_accs):.4f} +- {np.std(outer_accs):.4f}")
