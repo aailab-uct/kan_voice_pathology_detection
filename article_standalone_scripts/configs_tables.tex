@@ -17,7 +17,7 @@ SVM POLY & \shortstack[l]{C: 9500 \\ degree: 3 \\ gamma: 0.025 \\ kernel: poly} 
 \midrule
 SVM RBF & \shortstack[l]{C: 10000 \\ gamma: 0.01 \\ kernel: rbf} \\
 \midrule
-MLP & \shortstack[l]{architecture: 20-26-24} \\
+MLP & \shortstack[l]{architecture: 20-30-8-2 \\ activation: gelu \\ label\_smoothing: 0.1 \\ optimizer: Adam \\ lr: 0.05} \\
 \midrule
 KAN & \shortstack[l]{architecture: 20-12-2 \\ grid: 5 \\ k: 5 \\ lamb\_entropy: 0.1 \\ label\_smoothing: 0.2 \\ lr: 0.1 \\ reg\_metric: edge\_forward\_spline\_n} \\
 \bottomrule
@@ -45,7 +45,7 @@ SVM POLY & \shortstack[l]{C: 5 \\ degree: 2 \\ gamma: 0.5 \\ kernel: poly} \\
 \midrule
 SVM RBF & \shortstack[l]{C: 1000 \\ gamma: 0.025 \\ kernel: rbf} \\
 \midrule
-MLP & \shortstack[l]{architecture: 20-26} \\
+MLP & \shortstack[l]{architecture: 20-22-2 \\ activation: relu \\ label\_smoothing: 0.2 \\ optimizer: Adam \\ lr: 0.1} \\
 \midrule
 KAN & \shortstack[l]{architecture: 20-36-2 \\ grid: 5 \\ k: 3 \\ lamb\_entropy: 0.1 \\ label\_smoothing: 0.2 \\ lr: 0.5 \\ reg\_metric: edge\_forward\_spline\_n} \\
 \bottomrule
